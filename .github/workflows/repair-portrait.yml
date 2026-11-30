@@ -1,0 +1,44 @@
+name: Repair portrait once
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Restore full-resolution portrait and image dimensions
+        run: |
+          python -m pip install --quiet Pillow
+          python - <<'PY'
+          from pathlib import Path
+          from urllib.request import urlopen
+          from io import BytesIO
+          from PIL import Image, ImageOps
+          url = 'https://customer-assets-rejwkqb3.emergentagent.net/wingman/56d0a8f1-8f98-4c71-8299-ed74754cbd72/attachments/29e58e980c4749329187ac3d5c552af1_1000572863.jpg'
+          with urlopen(url, timeout=40) as response:
+              data = response.read()
+          image = ImageOps.exif_transpose(Image.open(BytesIO(data))).convert('RGB')
+          assert image.size == (1080, 1612), image.size
+          target = Path('assets/andhika.jpg')
+          image.save(target, 'JPEG', quality=88, progressive=True, optimize=True, subsampling=0)
+          assert target.stat().st_size < 250_000, target.stat().st_size
+          html = Path('index.html')
+          content = html.read_text()
+          old = 'src="assets/andhika.jpg" alt="Andhika Rachmansyah" width="800" height="1194"'
+          new = 'src="assets/andhika.jpg" alt="Andhika Rachmansyah" width="1080" height="1612"'
+          assert content.count(old) == 1
+          html.write_text(content.replace(old, new))
+          print('Portrait:', image.size, target.stat().st_size, 'bytes')
+          PY
+      - name: Commit repair and remove this temporary workflow
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm -- .github/workflows/repair-portrait.yml
+          git add -- assets/andhika.jpg index.html
+          git commit -m 'fix: restore sharp full-resolution Andhika portrait'
+          git push origin HEAD:main
